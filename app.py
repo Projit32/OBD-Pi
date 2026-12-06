@@ -3,8 +3,9 @@ import json
 import threading
 import time
 import obd
+from obd_connector import Async
 from datetime import datetime, timedelta
-from ui.pi_display_app import OBD2Dashboard
+from ui.sports_ui import OBD2Dashboard
 
 class OBDDataReader:
     def __init__(self, callback):
@@ -16,35 +17,16 @@ class OBDDataReader:
         self.obd_delay = 0.07
         self.start_time = time.time()
         # Load commands from JSON
-        with open("running.json", "r") as file:
+        with open("run_sequence.json", "r") as file:
             commands_file = json.load(file)
-            self.running_commands = [obd.commands[key] for key in commands_file]
+            self.all_commands = [obd.commands[key] for key in commands_file]
 
-        with open("occasional.json", "r") as file:
-            commands_file = json.load(file)
-            self.occasional_commands = [obd.commands[key] for key in commands_file]
-
-        self.all_commands = self.occasional_commands + self.running_commands
-
-    def watch_running_commands(self):
-        for cmd in self.running_commands:
-            self.connection.watch(cmd)
-
-    def watch_occasional_commands(self):
+    def watch_commands(self):
         self.connection.stop()
-        for cmd in self.occasional_commands:
+        for cmd in self.all_commands:
             self.connection.watch(cmd)
 
         print("Watch ||  Total commands : ", self.connection.__commands, " (", len(self.connection.__commands),")")
-        self.connection.start()
-
-    def unwatch_occasional_commands(self):
-        self.connection.stop()
-        for cmd in self.occasional_commands:
-            self.connection.unwatch(cmd)
-        print("Unwatch || Total commands : ", self.connection.__commands, " (", len(self.connection.__commands),")")
-
-        self.connection.start()
 
     def connect(self):
         """Establish connection to OBD interface"""
@@ -62,7 +44,7 @@ class OBDDataReader:
 
                 self.connection.close()
 
-                self.connection = obd.Async(delay_cmds=self.obd_delay)
+                self.connection = Async(delay_cmds=self.obd_delay)
                 if self.connection.is_connected():
                     print(f"Async Connection established with: {self.connection.port_name()}")
                     return True
@@ -95,7 +77,6 @@ class OBDDataReader:
                     }
                     print(cmd.name,response.value)
                     self.callback(self.current_value)
-                    time.sleep(self.obd_delay)
             except Exception as e:
                 print("ERROR fetching sensor data ",e)
                 pass  # Silently skip errors for individual sensors
@@ -104,36 +85,18 @@ class OBDDataReader:
     def run(self):
         """Main loop for reading OBD data"""
         # Watch all commands
-        self.watch_running_commands()
-        self.watch_occasional_commands()
+        self.watch_commands()
 
         self.connection.start()
 
-        initial_sleep = 2*(len(self.occasional_commands)+len(self.running_commands))*self.obd_delay
+        initial_sleep = 2*(len(self.all_commands)*self.obd_delay)
         # Wait for first full cycle
-        print(f"Commands has been loaded to be watched. Waiting for 2 full cycle to complete... [{initial_sleep} sec]")
+        print(f"Commands have been loaded to be watched. Waiting for 2 full cycle to complete... [{initial_sleep} sec]")
         time.sleep(initial_sleep)
-        self.unwatch_occasional_commands()
         self.running = True
-
-        is_occasional_on = False
-        occasional_end_time = datetime.now()
-
         while self.running:
             try:
                 self.fetch_data()
-                if not is_occasional_on and datetime.now().second % 20 == 0:
-                    is_occasional_on = True
-                    print("Turning occasional on :")
-                    self.watch_occasional_commands()
-                    occasional_end_time = datetime.now() + timedelta(seconds=(self.obd_delay*len(self.all_commands))*2)
-                    print("Stop Time for occasional ", occasional_end_time)
-
-                if is_occasional_on and datetime.now() >= occasional_end_time:
-                    self.unwatch_occasional_commands()
-                    is_occasional_on = False
-                    print("Turning off occasional")
-
             except Exception as e:
                 print(f"Error reading data: {e}")
                 time.sleep(1)

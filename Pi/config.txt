@@ -1,0 +1,2 @@
+[all]
+dtoverlay=piscreen,drm,speed=32000000
