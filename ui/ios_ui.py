@@ -431,7 +431,7 @@ class OBD2Dashboard:
 
         # Active gradient arc (Blue -> Yellow -> Red)
         active_sweep = (rpm_clamped / 8000.0) * sweep_deg
-        step_deg = 4.0
+        step_deg = 8.0
         if active_sweep > 0.5:
             covered = 0.0
             while covered < active_sweep:

@@ -14,7 +14,7 @@ class OBDDataReader:
         self.connection = None
         self.running = False
         self.current_value = {}
-        self.obd_delay = 0.07
+        self.obd_delay = 0.08
         self.start_time = time.time()
         # Load commands from JSON
         with open("run_sequence.json", "r") as file:

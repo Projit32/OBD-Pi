@@ -569,7 +569,7 @@ class OBD2Dashboard:
         # Active colored arc segments (Blue -> Yellow -> Red)
         rpm_clamped = max(0.0, min(max_rpm, rpm))
         active_sweep = (rpm_clamped / max_rpm) * sweep_deg
-        step_deg = 4.0
+        step_deg = 8.0
         if active_sweep > 0.5:
             covered = 0.0
             while covered < active_sweep:
