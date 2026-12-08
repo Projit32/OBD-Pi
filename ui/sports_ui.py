@@ -698,7 +698,7 @@ class OBD2Dashboard:
             self.draw_dashboard()
             self.needs_redraw = False
 
-        self.root.after(33, self.update_dashboard)
+        self.root.after(20, self.update_dashboard)
 
     def enqueue_data(self, data):
         """Thread-safe method to add data to queue"""

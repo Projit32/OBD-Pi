@@ -6,21 +6,22 @@ import time
 import tkinter as tk
 
 
-# 90s Miami Neon / Synthwave palette
-BG_COLOR = "#0d0221"
-SURFACE_COLOR = "#160736"
-SURFACE_ALT = "#210b4b"
-GRID_COLOR = "#3c096c"
-TRACK_COLOR = "#1f0e42"
+# 90s Miami South Beach / Ocean Drive Art Deco Neon palette
+BG_COLOR = "#090218"
+DECO_SURFACE = "#12062b"
+DECO_INNER = "#1a093d"
+TRACK_COLOR = "#1c0d3d"
+SUNSET_STRIPE_1 = "#3d0854"
+SUNSET_STRIPE_2 = "#290642"
 
 NEON_PINK = "#ff2a85"
 NEON_CYAN = "#00f5d4"
-NEON_PURPLE = "#b5179e"
+NEON_VIOLET = "#b5179e"
 TEXT_PRIMARY = "#ffffff"
-TEXT_SECONDARY = "#f7b2e6"
-TEXT_MUTED = "#9d7cc7"
+TEXT_SECONDARY = "#f9c6e8"
+TEXT_MUTED = "#a37fd1"
 
-# Sensor semantic colors (tuned to pop on 90s neon background)
+# Sensor semantic colors
 COLOR_BLUE = "#00d9ff"
 COLOR_YELLOW = "#ffe600"
 COLOR_RED = "#ff2a55"
@@ -45,6 +46,14 @@ def interpolate_color(c1, c2, t):
     r1, g1, b1 = _hex_to_rgb(c1)
     r2, g2, b2 = _hex_to_rgb(c2)
     return _rgb_to_hex((r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t))
+
+
+def lighten_color(hex_color, amount=0.55):
+    return interpolate_color(hex_color, "#ffffff", amount)
+
+
+def darken_color(hex_color, amount=0.45):
+    return interpolate_color(hex_color, BG_COLOR, amount)
 
 
 def get_rpm_color(rpm, max_rpm=8000.0):
@@ -113,7 +122,7 @@ def extract_str(sensors, key, default="N/A"):
 class OBD2Dashboard:
     def __init__(self, root):
         self.root = root
-        self.root.title("OBD-II Miami Neon")
+        self.root.title("OBD-II Ocean Drive Neon")
         self.root.configure(bg=BG_COLOR)
         self.root.geometry("480x320")
         self.root.minsize(480, 320)
@@ -127,7 +136,7 @@ class OBD2Dashboard:
 
         # Latest parsed sensor targets
         self.elm_version = "N/A"
-        self.connection_status = "WAITING..."
+        self.connection_status = "STANDBY"
 
         self.targets = {
             "rpm": 0.0,
@@ -198,7 +207,7 @@ class OBD2Dashboard:
         self.needs_redraw = True
 
     def _animate_step(self, dt):
-        """Frame-rate independent exponential smoothing for neon gauges."""
+        """Frame-rate independent exponential smoothing for neon tubes."""
         alpha = 1.0 - math.exp(-13.0 * dt)
         moving = False
         epsilons = {"rpm": 1.0, "voltage": 0.005, "coolant": 0.05, "load": 0.05}
@@ -214,42 +223,77 @@ class OBD2Dashboard:
                 moving = True
         return moving
 
-    def _create_rounded_rect(self, x1, y1, x2, y2, r, **kwargs):
-        r = max(2, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        points = [
-            x1 + r, y1,
-            x2 - r, y1,
-            x2, y1,
-            x2, y1 + r,
-            x2, y2 - r,
-            x2, y2,
-            x2 - r, y2,
-            x1 + r, y2,
-            x1, y2,
-            x1, y2 - r,
-            x1, y1 + r,
-            x1, y1,
+    def _draw_neon_tube_poly(self, pts, neon_color, scale, fill_bg=DECO_SURFACE):
+        """Draw a South Beach hotel sign border with outer neon halo + bright inner tube."""
+        if fill_bg:
+            self.canvas.create_polygon(pts, fill=fill_bg, outline="")
+        # Outer diffused neon glow
+        self.canvas.create_polygon(
+            pts, fill="", outline=darken_color(neon_color, 0.35),
+            width=max(4, int(5.5 * scale)), joinstyle=tk.ROUND,
+        )
+        # Mid neon tube
+        self.canvas.create_polygon(
+            pts, fill="", outline=neon_color,
+            width=max(2, int(2.6 * scale)), joinstyle=tk.ROUND,
+        )
+        # Bright hot-glass core
+        self.canvas.create_polygon(
+            pts, fill="", outline=lighten_color(neon_color, 0.65),
+            width=1, joinstyle=tk.ROUND,
+        )
+
+    def _draw_art_deco_sign(self, x, y, w, h, step, neon_color, scale):
+        """Draw an Ocean Drive Art Deco stepped-corner marquee frame."""
+        st = max(4, min(step, w * 0.15, h * 0.2))
+        pts = [
+            x + st * 2, y,
+            x + w - st * 2, y,
+            x + w - st * 2, y + st,
+            x + w - st, y + st,
+            x + w - st, y + st * 2,
+            x + w, y + st * 2,
+            x + w, y + h - st * 2,
+            x + w - st, y + h - st * 2,
+            x + w - st, y + h - st,
+            x + w - st * 2, y + h - st,
+            x + w - st * 2, y + h,
+            x + st * 2, y + h,
+            x + st * 2, y + h - st,
+            x + st, y + h - st,
+            x + st, y + h - st * 2,
+            x, y + h - st * 2,
+            x, y + st * 2,
+            x + st, y + st * 2,
+            x + st, y + st,
+            x + st * 2, y + st,
         ]
-        return self.canvas.create_polygon(points, smooth=True, **kwargs)
+        self._draw_neon_tube_poly(pts, neon_color, scale)
 
-    def _draw_synthwave_backdrop(self, w, h, s):
-        """Draw subtle 90s synthwave perspective grid along the bottom."""
-        horizon_y = h * 0.70
-        # Horizon glow line
-        self.canvas.create_line(0, horizon_y, w, horizon_y, fill=NEON_PURPLE, width=max(1, int(s)))
-
-        # Horizontal perspective lines
-        for i in range(1, 6):
-            frac = (i / 5.0) ** 1.6
-            y = horizon_y + frac * (h - horizon_y)
-            self.canvas.create_line(0, y, w, y, fill=GRID_COLOR, width=1)
-
-        # Radiating perspective floor lines
+    def _draw_miami_backdrop(self, w, h, s):
+        """Draw retro Miami sunset disc & Art Deco horizon stripes."""
         cx = w / 2.0
-        for i in range(-6, 7):
-            top_x = cx + i * (w / 14.0)
-            bot_x = cx + i * (w / 4.2)
-            self.canvas.create_line(top_x, horizon_y, bot_x, h, fill=GRID_COLOR, width=1)
+        sun_y = h * 0.62
+        sun_r = min(w, h) * 0.36
+        self.canvas.create_oval(
+            cx - sun_r, sun_y - sun_r, cx + sun_r, sun_y + sun_r,
+            fill=SUNSET_STRIPE_1, outline="",
+        )
+        # Classic 80s/90s horizontal sunset slices
+        for i in range(4):
+            sy = sun_y + i * (sun_r * 0.22)
+            sh = max(2, int((3 + i * 1.5) * s))
+            self.canvas.create_rectangle(
+                cx - sun_r, sy, cx + sun_r, sy + sh,
+                fill=BG_COLOR, outline="",
+            )
+
+        # Subtle Art Deco vertical neon fins on far edges
+        for side_x in (int(4 * s), w - int(4 * s)):
+            self.canvas.create_line(
+                side_x, int(36 * s), side_x, h - int(16 * s),
+                fill=SUNSET_STRIPE_2, width=max(2, int(2 * s)),
+            )
 
     def draw_dashboard(self):
         self.canvas.delete("all")
@@ -258,207 +302,156 @@ class OBD2Dashboard:
         h = self.height
         s = min(w / 480.0, h / 320.0)
 
-        self._draw_synthwave_backdrop(w, h, s)
+        self._draw_miami_backdrop(w, h, s)
 
-        pad = max(8, int(9 * s))
+        pad = max(8, int(10 * s))
         header_h = max(24, int(26 * s))
 
-        # === 90s NEON HEADER BAR ===
-        self.canvas.create_rectangle(0, 0, w, header_h, fill=SURFACE_COLOR, outline="")
-        self.canvas.create_line(0, header_h, w, header_h, fill=NEON_PINK, width=max(1, int(2 * s)))
-
-        # Left: Retro Miami Title
-        self.canvas.create_text(
-            pad + int(2 * s),
-            header_h / 2,
-            text="OBD-II Dashboard",
-            anchor="w",
-            fill=NEON_CYAN,
-            font=("DejaVu Sans", max(9, int(10 * s)), "bold"),
+        # === OCEAN DRIVE MARQUEE HEADER ===
+        self.canvas.create_line(
+            pad, header_h, w - pad, header_h,
+            fill=darken_color(NEON_PINK, 0.35), width=max(4, int(5 * s)),
+        )
+        self.canvas.create_line(
+            pad, header_h, w - pad, header_h,
+            fill=NEON_PINK, width=max(2, int(2 * s)),
+        )
+        self.canvas.create_line(
+            pad, header_h, w - pad, header_h,
+            fill=lighten_color(NEON_PINK, 0.65), width=1,
         )
 
-        # Center: Status badge
-        online = self.connection_status == "Bluetooth Online"
-        status_col = COLOR_GREEN if online else COLOR_YELLOW
+        # Art Deco triple speed-lines + title
+        self.canvas.create_text(
+            pad + int(2 * s),
+            header_h / 2 - int(1 * s),
+            text="DASH // OBD-II",
+            anchor="w",
+            fill=NEON_CYAN,
+            font=("DejaVu Sans", max(8, int(9.5 * s)), "bold"),
+        )
+
+        online = self.connection_status == "ONLINE"
+        st_col = COLOR_GREEN if online else COLOR_YELLOW
         self.canvas.create_text(
             w / 2,
-            header_h / 2,
-            text=f"★ {self.connection_status} ★",
-            fill=status_col,
+            header_h / 2 - int(1 * s),
+            text=f"✦ {self.connection_status} ✦",
+            fill=st_col,
             font=("DejaVu Sans", max(7, int(8 * s)), "bold"),
         )
 
-        # Right: ELM Version
         self.canvas.create_text(
             w - pad - int(2 * s),
-            header_h / 2,
-            text=f"{self.elm_version}",
+            header_h / 2 - int(1 * s),
+            text=self.elm_version,
             anchor="e",
             fill=NEON_PINK,
             font=("DejaVu Sans", max(7, int(8.5 * s)), "bold"),
         )
 
-        # === TOP HERO: FUNKY NON-ROUND RPM EQUALIZER WAVE ===
+        # === TOP MARQUEE: NON-ROUND RPM NEON WAVE ===
         rpm_top = header_h + pad
         rpm_h = int((h - rpm_top - pad) * 0.36)
-        self._draw_rpm_wave_panel(
-            x=pad,
-            y=rpm_top,
-            w=w - 2 * pad,
-            h=rpm_h,
-            rpm=self.displayed["rpm"],
-            scale=s,
-        )
+        self._draw_rpm_marquee(pad, rpm_top, w - 2 * pad, rpm_h, self.displayed["rpm"], s)
 
-        # === BOTTOM SECTION: ROUND ENGINE LOAD + THERMOMETER COOLANT + BATTERY ===
+        # === BOTTOM ROW: PORTHOLE ENGINE LOAD + DECO THERMOMETER + NEON VOLTAGE ===
         bot_top = rpm_top + rpm_h + pad
         bot_h = h - bot_top - pad
         gap = pad
-
         usable_w = w - 2 * pad - 2 * gap
-        load_w = int(usable_w * 0.39)
-        temp_w = int(usable_w * 0.27)
+
+        load_w = int(usable_w * 0.38)
+        temp_w = int(usable_w * 0.29)
         volt_w = usable_w - load_w - temp_w
 
-        # 1. Round Engine Load Dial (Left)
-        load_x = pad
-        self._draw_round_load_dial(
-            x=load_x,
-            y=bot_top,
-            w=load_w,
-            h=bot_h,
-            load=self.displayed["load"],
-            scale=s,
-        )
+        # 1. Round Art Deco Porthole: ENGINE_LOAD
+        self._draw_porthole_load(pad, bot_top, load_w, bot_h, self.displayed["load"], s)
 
-        # 2. Funky Bulb Thermometer for Coolant Temp (Middle)
-        temp_x = load_x + load_w + gap
-        self._draw_coolant_thermometer(
-            x=temp_x,
-            y=bot_top,
-            w=temp_w,
-            h=bot_h,
-            temp=self.displayed["coolant"],
-            scale=s,
-        )
+        # 2. Art Deco Neon Thermometer: COOLANT_TEMP
+        temp_x = pad + load_w + gap
+        self._draw_deco_thermometer(temp_x, bot_top, temp_w, bot_h, self.displayed["coolant"], s)
 
-        # 3. Retro Neon Battery Cell for Control Voltage (Right)
+        # 3. Colony-Style Neon Marquee Cell: CONTROL_MODULE_VOLTAGE
         volt_x = temp_x + temp_w + gap
-        self._draw_voltage_battery(
-            x=volt_x,
-            y=bot_top,
-            w=volt_w,
-            h=bot_h,
-            voltage=self.displayed["voltage"],
-            scale=s,
-        )
+        self._draw_neon_voltage_sign(volt_x, bot_top, volt_w, bot_h, self.displayed["voltage"], s)
 
-    def _draw_rpm_wave_panel(self, x, y, w, h, rpm, scale):
-        """Draw a funky ascending neon equalizer/chevron RPM bar (NOT round!)."""
-        self._create_rounded_rect(
-            x, y, x + w, y + h,
-            r=int(10 * scale),
-            fill=SURFACE_COLOR,
-            outline=NEON_PINK,
-            width=max(1, int(1.5 * scale)),
-        )
-
-        pad_x = int(12 * scale)
-        pad_y = int(8 * scale)
+    def _draw_rpm_marquee(self, x, y, w, h, rpm, scale):
+        """Draw RPM as an Art Deco stepped marquee with glowing double-tube equalizer bars."""
         rpm_clamped = max(0.0, min(8000.0, rpm))
         rpm_color = get_rpm_color(rpm_clamped, 8000.0)
 
-        # Top-left label & digital RPM
+        self._draw_art_deco_sign(x, y, w, h, step=int(5 * scale), neon_color=NEON_PINK, scale=scale)
+
+        pad_x = int(14 * scale)
+        pad_y = int(8 * scale)
+
         self.canvas.create_text(
             x + pad_x,
-            y + pad_y + int(6 * scale),
-            text="RPM // REV WAVE",
+            y + pad_y + int(5 * scale),
+            text="REV MARQUEE",
             anchor="w",
             fill=TEXT_SECONDARY,
             font=("DejaVu Sans", max(7, int(8 * scale)), "bold"),
         )
-
-        # Top-right big neon RPM readout
         self.canvas.create_text(
             x + w - pad_x,
-            y + pad_y + int(8 * scale),
+            y + pad_y + int(6 * scale),
             text=f"{int(round(rpm_clamped))} RPM",
             anchor="e",
-            fill=rpm_color,
+            fill=lighten_color(rpm_color, 0.25),
             font=("DejaVu Sans", max(13, int(16 * scale)), "bold"),
         )
 
-        # Ascending slanted equalizer bars
-        bars_x1 = x + pad_x
-        bars_x2 = x + w - pad_x
-        bars_bot = y + h - pad_y - int(10 * scale)
-        bars_top = y + pad_y + int(22 * scale)
-        max_bar_h = max(16, bars_bot - bars_top)
+        # Ascending neon tube bars
+        bx1 = x + pad_x
+        bx2 = x + w - pad_x
+        b_bot = y + h - pad_y - int(8 * scale)
+        b_top = y + pad_y + int(20 * scale)
+        max_bh = max(14, b_bot - b_top)
 
-        num_bars = 24
-        bar_gap = max(2, int(3 * scale))
-        bar_w = (bars_x2 - bars_x1 - bar_gap * (num_bars - 1)) / num_bars
-        slant = max(2, int(4 * scale))
+        num_bars = 22
+        bgap = max(2, int(3 * scale))
+        bw = (bx2 - bx1 - bgap * (num_bars - 1)) / num_bars
+        slant = max(2, int(3.5 * scale))
 
-        rpm_ratio = rpm_clamped / 8000.0
-        lit_bars = int(round(rpm_ratio * num_bars))
-        redline_blink = rpm_clamped > 7000.0 and int(time.perf_counter() * 8) % 2 == 1
+        lit = int(round((rpm_clamped / 8000.0) * num_bars))
+        blink = rpm_clamped > 7000.0 and int(time.perf_counter() * 8) % 2 == 1
 
         for i in range(num_bars):
             frac = (i + 1) / num_bars
-            # Ascending curve from 32% height on left to 100% height on right
-            cur_h = max_bar_h * (0.32 + 0.68 * (frac ** 0.85))
-            bx1 = bars_x1 + i * (bar_w + bar_gap)
-            bx2 = bx1 + bar_w
-            by2 = bars_bot
-            by1 = bars_bot - cur_h
+            cur_h = max_bh * (0.28 + 0.72 * (frac ** 0.9))
+            sx1 = bx1 + i * (bw + bgap)
+            sx2 = sx1 + bw
+            sy1 = b_bot - cur_h
+            col = get_rpm_color(frac * 8000.0, 8000.0)
+            is_lit = (i < lit) and not (blink and frac > 0.8)
 
-            seg_color = get_rpm_color(frac * 8000.0, 8000.0)
-            is_lit = (i < lit_bars) and not (redline_blink and frac > 0.8)
+            pts = [sx1 + slant, sy1, sx2 + slant, sy1, sx2, b_bot, sx1, b_bot]
+            if is_lit:
+                self.canvas.create_polygon(pts, fill=col, outline=lighten_color(col, 0.6), width=1)
+            else:
+                self.canvas.create_polygon(pts, fill=TRACK_COLOR, outline=DECO_INNER, width=1)
 
-            pts = [
-                bx1 + slant, by1,
-                bx2 + slant, by1,
-                bx2, by2,
-                bx1, by2,
-            ]
-            self.canvas.create_polygon(
-                pts,
-                fill=seg_color if is_lit else TRACK_COLOR,
-                outline=seg_color if is_lit else GRID_COLOR,
-                width=max(1, int(0.8 * scale)),
-            )
-
-        # Scale labels under the wave (0 .. 8k)
         for k in range(0, 9, 2):
-            kx = bars_x1 + (k / 8.0) * (bars_x2 - bars_x1)
-            anchor = "w" if k == 0 else ("e" if k == 8 else "center")
+            kx = bx1 + (k / 8.0) * (bx2 - bx1)
+            anc = "w" if k == 0 else ("e" if k == 8 else "center")
             self.canvas.create_text(
-                kx,
-                y + h - pad_y + int(1 * scale),
-                text=f"{k}k",
-                anchor=anchor,
-                fill=TEXT_MUTED,
+                kx, y + h - pad_y + int(1 * scale),
+                text=f"{k}k", anchor=anc, fill=TEXT_MUTED,
                 font=("DejaVu Sans", max(6, int(7 * scale)), "bold"),
             )
 
-    def _draw_round_load_dial(self, x, y, w, h, load, scale):
-        """Draw ENGINE_LOAD as a funky round neon donut dial."""
-        self._create_rounded_rect(
-            x, y, x + w, y + h,
-            r=int(12 * scale),
-            fill=SURFACE_COLOR,
-            outline=NEON_CYAN,
-            width=max(1, int(1.5 * scale)),
-        )
-
+    def _draw_porthole_load(self, x, y, w, h, load, scale):
+        """Draw ENGINE_LOAD as a Hotel Victor Art Deco round neon porthole."""
         load_clamped = max(0.0, min(100.0, load))
         color = get_load_color(load_clamped)
 
-        # Title at top
+        self._draw_art_deco_sign(x, y, w, h, step=int(5 * scale), neon_color=NEON_CYAN, scale=scale)
+
         self.canvas.create_text(
             x + w / 2,
-            y + int(11 * scale),
+            y + int(12 * scale),
             text="ENGINE LOAD",
             fill=TEXT_SECONDARY,
             font=("DejaVu Sans", max(7, int(8 * scale)), "bold"),
@@ -466,100 +459,84 @@ class OBD2Dashboard:
 
         cx = x + w / 2
         cy = y + h * 0.56
-        radius = min(w * 0.36, (h - int(22 * scale)) * 0.40)
-        arc_w = max(8, int(11 * scale))
+        radius = min(w * 0.34, (h - int(22 * scale)) * 0.39)
+        arc_w = max(7, int(10 * scale))
 
-        # Outer retro ring
-        outer_r = radius + arc_w * 0.7
+        # Outer double-tube porthole ring
+        outer_r = radius + arc_w * 0.72
         self.canvas.create_oval(
             cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r,
-            outline=GRID_COLOR, width=max(1, int(scale)),
+            outline=darken_color(NEON_CYAN, 0.4), width=max(2, int(2.5 * scale)),
         )
 
-        # Track arc (full 300-deg ring)
         start_deg = 240.0
         sweep_deg = 300.0
         self.canvas.create_arc(
             cx - radius, cy - radius, cx + radius, cy + radius,
-            start=start_deg - sweep_deg,
-            extent=sweep_deg,
-            style=tk.ARC,
-            outline=TRACK_COLOR,
-            width=arc_w,
+            start=start_deg - sweep_deg, extent=sweep_deg,
+            style=tk.ARC, outline=TRACK_COLOR, width=arc_w,
         )
 
-        # Active load arc
         active_sweep = (load_clamped / 100.0) * sweep_deg
         if active_sweep > 1.0:
+            # Outer neon glow arc + bright core arc
             self.canvas.create_arc(
                 cx - radius, cy - radius, cx + radius, cy + radius,
-                start=start_deg - active_sweep,
-                extent=active_sweep,
-                style=tk.ARC,
-                outline=color,
-                width=arc_w,
+                start=start_deg - active_sweep, extent=active_sweep,
+                style=tk.ARC, outline=color, width=arc_w,
+            )
+            self.canvas.create_arc(
+                cx - radius, cy - radius, cx + radius, cy + radius,
+                start=start_deg - active_sweep, extent=active_sweep,
+                style=tk.ARC, outline=lighten_color(color, 0.55), width=max(2, int(2 * scale)),
             )
 
-        # Center percentage readout
         self.canvas.create_text(
-            cx,
-            cy - int(2 * scale),
+            cx, cy - int(2 * scale),
             text=f"{load_clamped:.0f}%",
-            fill=color,
+            fill=TEXT_PRIMARY,
             font=("DejaVu Sans", max(13, int(16 * scale)), "bold"),
         )
-        status = "MAX" if load_clamped > 75 else "BOOST" if load_clamped > 50 else "CHILL"
+        tag = "PEAK" if load_clamped > 75 else "CRUISE" if load_clamped > 50 else "CHILL"
         self.canvas.create_text(
-            cx,
-            cy + int(15 * scale),
-            text=status,
-            fill=TEXT_PRIMARY,
+            cx, cy + int(15 * scale),
+            text=tag,
+            fill=color,
             font=("DejaVu Sans", max(6, int(7 * scale)), "bold"),
         )
 
-    def _draw_coolant_thermometer(self, x, y, w, h, temp, scale):
-        """Draw COOLANT_TEMP as a funky neon bulb thermometer."""
-        self._create_rounded_rect(
-            x, y, x + w, y + h,
-            r=int(12 * scale),
-            fill=SURFACE_COLOR,
-            outline=NEON_PURPLE,
-            width=max(1, int(1.5 * scale)),
-        )
-
+    def _draw_deco_thermometer(self, x, y, w, h, temp, scale):
+        """Draw COOLANT_TEMP as an Art Deco glowing neon thermometer sign."""
         color = get_coolant_color(temp)
+        self._draw_art_deco_sign(x, y, w, h, step=int(5 * scale), neon_color=NEON_VIOLET, scale=scale)
 
-        # Title
         self.canvas.create_text(
             x + w / 2,
-            y + int(11 * scale),
+            y + int(12 * scale),
             text="COOLANT",
             fill=TEXT_SECONDARY,
             font=("DejaVu Sans", max(7, int(8 * scale)), "bold"),
         )
 
-        # Thermometer geometry on left-center, readout on right/bottom
-        bulb_r = max(9, int(11 * scale))
-        stem_w = max(8, int(10 * scale))
+        bulb_r = max(8, int(10 * scale))
+        stem_w = max(8, int(9 * scale))
         stem_cx = x + w * 0.34
         bulb_cy = y + h - int(18 * scale)
         stem_top = y + int(24 * scale)
         stem_bot = bulb_cy - bulb_r * 0.55
 
-        # Outer glass tube + bulb
+        # Outer glass neon tube
         self.canvas.create_oval(
             stem_cx - bulb_r - 2, bulb_cy - bulb_r - 2,
             stem_cx + bulb_r + 2, bulb_cy + bulb_r + 2,
-            fill=TRACK_COLOR, outline=NEON_CYAN, width=max(1, int(scale)),
+            fill=TRACK_COLOR, outline=NEON_CYAN, width=max(1, int(1.5 * scale)),
         )
-        self._create_rounded_rect(
+        self.canvas.create_rectangle(
             stem_cx - stem_w / 2 - 2, stem_top - 2,
             stem_cx + stem_w / 2 + 2, stem_bot + 4,
-            r=stem_w / 2,
-            fill=TRACK_COLOR, outline=NEON_CYAN, width=max(1, int(scale)),
+            fill=TRACK_COLOR, outline=NEON_CYAN, width=max(1, int(1.5 * scale)),
         )
 
-        # Mercury fill inside bulb + stem
         ratio = max(0.0, min(1.0, temp / 130.0))
         fill_top = stem_bot - ratio * (stem_bot - stem_top)
         if ratio > 0.01:
@@ -568,117 +545,89 @@ class OBD2Dashboard:
                 stem_cx + stem_w / 2 - 1, bulb_cy,
                 fill=color, outline="",
             )
+            # Bright inner mercury highlight
+            self.canvas.create_line(
+                stem_cx, fill_top + 2, stem_cx, bulb_cy - 2,
+                fill=lighten_color(color, 0.6), width=max(1, int(1.5 * scale)),
+            )
         self.canvas.create_oval(
             stem_cx - bulb_r + 2, bulb_cy - bulb_r + 2,
             stem_cx + bulb_r - 2, bulb_cy + bulb_r - 2,
             fill=color, outline="",
         )
 
-        # Threshold ticks (75C, 100C)
         for deg, tick_col in [(75, COLOR_YELLOW), (100, COLOR_RED)]:
             ty = stem_bot - (deg / 130.0) * (stem_bot - stem_top)
             self.canvas.create_line(
                 stem_cx + stem_w / 2 + 3, ty,
-                stem_cx + stem_w / 2 + int(9 * scale), ty,
+                stem_cx + stem_w / 2 + int(8 * scale), ty,
                 fill=tick_col, width=max(1, int(1.5 * scale)),
             )
 
-        # Big temperature text on the right side of the thermometer
-        txt_x = x + w * 0.72
+        tx = x + w * 0.72
         self.canvas.create_text(
-            txt_x,
-            y + h * 0.48,
+            tx, y + h * 0.48,
             text=f"{temp:.0f}°",
             fill=color,
             font=("DejaVu Sans", max(14, int(17 * scale)), "bold"),
         )
         self.canvas.create_text(
-            txt_x,
-            y + h * 0.65,
-            text="CELSIUS",
+            tx, y + h * 0.65,
+            text="TEMP",
             fill=TEXT_MUTED,
-            font=("DejaVu Sans", max(5, int(6 * scale)), "bold"),
+            font=("DejaVu Sans", max(6, int(6.5 * scale)), "bold"),
         )
         tag = "HOT!" if temp > 100 else "WARM" if temp > 75 else "COOL"
         self.canvas.create_text(
-            txt_x,
-            y + h * 0.80,
+            tx, y + h * 0.80,
             text=tag,
             fill=color,
             font=("DejaVu Sans", max(7, int(8 * scale)), "bold"),
         )
 
-    def _draw_voltage_battery(self, x, y, w, h, voltage, scale):
-        """Draw CONTROL_MODULE_VOLTAGE as a retro neon power-cell battery."""
-        self._create_rounded_rect(
-            x, y, x + w, y + h,
-            r=int(12 * scale),
-            fill=SURFACE_COLOR,
-            outline=NEON_PINK,
-            width=max(1, int(1.5 * scale)),
-        )
-
+    def _draw_neon_voltage_sign(self, x, y, w, h, voltage, scale):
+        """Draw CONTROL_MODULE_VOLTAGE as a Colony-Hotel style neon marquee."""
         color = get_voltage_color(voltage)
+        self._draw_art_deco_sign(x, y, w, h, step=int(5 * scale), neon_color=color, scale=scale)
 
-        # Title
         self.canvas.create_text(
             x + w / 2,
-            y + int(11 * scale),
-            text="CTRL VOLT",
+            y + int(12 * scale),
+            text="BATT VOLTS",
             fill=TEXT_SECONDARY,
             font=("DejaVu Sans", max(7, int(8 * scale)), "bold"),
         )
 
-        # Big voltage readout
         self.canvas.create_text(
             x + w / 2,
-            y + h * 0.34,
+            y + h * 0.36,
             text=f"{voltage:.2f}V",
-            fill=color,
+            fill=TEXT_PRIMARY,
             font=("DejaVu Sans", max(13, int(16 * scale)), "bold"),
         )
 
-        # Battery cell icon with 5 neon power blocks
-        bat_w = w - int(26 * scale)
-        bat_h = max(22, int(26 * scale))
-        bx1 = x + int(11 * scale)
-        bx2 = bx1 + bat_w
-        by1 = y + h * 0.52
-        by2 = by1 + bat_h
-
-        # Battery terminal nub on right
-        nub_w = max(4, int(5 * scale))
-        self.canvas.create_rectangle(
-            bx2, by1 + bat_h * 0.28,
-            bx2 + nub_w, by2 - bat_h * 0.28,
-            fill=color, outline="",
-        )
-
-        # Battery outer casing
-        self.canvas.create_rectangle(
-            bx1, by1, bx2, by2,
-            fill=TRACK_COLOR, outline=color, width=max(1, int(1.5 * scale)),
-        )
-
-        # 5 inner power cells
-        num_cells = 5
-        cell_pad = max(3, int(3 * scale))
-        cell_gap = max(2, int(2.5 * scale))
-        cell_w = (bat_w - 2 * cell_pad - cell_gap * (num_cells - 1)) / num_cells
+        # 5 glowing neon power tubes
+        num_tubes = 5
+        pad_x = int(14 * scale)
+        tgap = max(3, int(4 * scale))
+        tw = (w - 2 * pad_x - tgap * (num_tubes - 1)) / num_tubes
+        ty1 = y + h * 0.54
+        ty2 = y + h * 0.74
         ratio = max(0.0, min(1.0, (voltage - 9.0) / 6.0))
-        lit_cells = int(round(ratio * num_cells))
+        lit = int(round(ratio * num_tubes))
 
-        for i in range(num_cells):
-            cx1 = bx1 + cell_pad + i * (cell_w + cell_gap)
-            cx2 = cx1 + cell_w
+        for i in range(num_tubes):
+            tx1 = x + pad_x + i * (tw + tgap)
+            tx2 = tx1 + tw
+            is_lit = i < lit
             self.canvas.create_rectangle(
-                cx1, by1 + cell_pad, cx2, by2 - cell_pad,
-                fill=color if i < lit_cells else SURFACE_ALT,
-                outline="",
+                tx1, ty1, tx2, ty2,
+                fill=color if is_lit else TRACK_COLOR,
+                outline=lighten_color(color, 0.55) if is_lit else DECO_INNER,
+                width=1,
             )
 
-        # Bottom status text
-        tag = "LOW BATT" if voltage < 11.0 else "WARN" if voltage < 12.0 else "CHARGED"
+        tag = "LOW" if voltage < 11.0 else "WARN" if voltage < 12.0 else "CHARGED"
         self.canvas.create_text(
             x + w / 2,
             y + h - int(12 * scale),
@@ -705,7 +654,7 @@ class OBD2Dashboard:
             self.draw_dashboard()
             self.needs_redraw = False
 
-        self.root.after(33, self.update_dashboard)
+        self.root.after(20, self.update_dashboard)
 
     def enqueue_data(self, data):
         """Thread-safe method to add data to queue"""

@@ -12,4 +12,6 @@ python -m venv $WORK_DIR/obd-env
 source $WORK_DIR/obd-env/bin/activate
 pip install -r ./requirements.txt
 touch config.env
-echo "WORK_DIR=$WORK_DIR" >> config.env
+echo "export WORK_DIR=$WORK_DIR" >> config.env
+cd ../
+chmod -R 775 obd-pi/

@@ -1,2 +1,7 @@
+config.txt
+
 [all]
 dtoverlay=piscreen,drm,speed=32000000
+
+cmdline.txt
+fbcon=map:10

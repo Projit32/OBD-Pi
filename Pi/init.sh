@@ -41,7 +41,6 @@ EOF
 ## 3. Create ~/.xinitrc to launch the Tkinter app directly
 echo "[3/3] Calibrating display"
 sudo apt install -y git g++ make libx11-dev libxi-dev x11proto-dev libxrandr-dev
-g++ gui_x11.cc -lX11 -lXrandr -o gui_x11
 git clone https://github.com/kreijack/xlibinput_calibrator.git
 cd xlibinput_calibrator/src
 make

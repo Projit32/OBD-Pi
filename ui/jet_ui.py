@@ -6,17 +6,15 @@ import time
 import tkinter as tk
 
 
-# Fighter Jet HUD / Avionics MFD palette (pure black background)
+# Authentic Fighter Jet Vector HUD palette (pure black background, zero filled boxes)
 BG_COLOR = "#000000"
-HUD_PANEL_BG = "#03070b"
-HUD_GRID = "#0c1b26"
-HUD_BORDER = "#1e3a4c"
-TRACK_COLOR = "#0c1622"
+HUD_LINE = "#19384a"
+HUD_FAINT = "#0d202b"
+TRACK_COLOR = "#0c1b26"
 
-TEXT_PRIMARY = "#e2f8ff"
+TEXT_PRIMARY = "#e6f9ff"
 TEXT_HUD = "#38bdf8"
-TEXT_SECONDARY = "#7dd3fc"
-TEXT_MUTED = "#476c82"
+TEXT_MUTED = "#527a94"
 
 COLOR_BLUE = "#38bdf8"
 COLOR_YELLOW = "#facc15"
@@ -186,7 +184,7 @@ class OBD2Dashboard:
         if not isinstance(sensors, dict):
             sensors = {}
 
-        self.connection_status = "BLUETOOTH CONNECTED"
+        self.connection_status = "LINK OK"
         self.elm_version = extract_str(sensors, "ELM_VERSION", "N/A")
         self.targets["rpm"] = max(0.0, min(8000.0, extract_float(sensors, "RPM", 0.0)))
         self.targets["voltage"] = max(0.0, extract_float(sensors, "CONTROL_MODULE_VOLTAGE", 0.0))
@@ -195,7 +193,7 @@ class OBD2Dashboard:
         self.needs_redraw = True
 
     def _animate_step(self, dt):
-        """Frame-rate independent exponential smoothing for HUD gauges."""
+        """Frame-rate independent exponential smoothing for HUD symbology."""
         alpha = 1.0 - math.exp(-14.0 * dt)
         moving = False
         epsilons = {"rpm": 1.0, "voltage": 0.005, "coolant": 0.05, "load": 0.05}
@@ -211,13 +209,48 @@ class OBD2Dashboard:
                 moving = True
         return moving
 
-    def _draw_hud_brackets(self, x1, y1, x2, y2, length, color, width=1):
-        """Draw tactical L-shaped HUD corner brackets."""
-        l = max(4, min(length, (x2 - x1) * 0.35, (y2 - y1) * 0.35))
-        self.canvas.create_line(x1, y1 + l, x1, y1, x1 + l, y1, fill=color, width=width)
-        self.canvas.create_line(x2 - l, y1, x2, y1, x2, y1 + l, fill=color, width=width)
-        self.canvas.create_line(x1, y2 - l, x1, y2, x1 + l, y2, fill=color, width=width)
-        self.canvas.create_line(x2 - l, y2, x2, y2, x2, y2 - l, fill=color, width=width)
+    def _draw_pitch_ladder(self, cx, cy, half_w, top_y, bot_y, scale):
+        """Draw subtle F-16/F-18 style horizon & pitch ladder rungs behind center HUD."""
+        # Horizon line with center gap
+        gap = int(28 * scale)
+        self.canvas.create_line(cx - half_w, cy, cx - gap, cy, fill=HUD_FAINT, width=1)
+        self.canvas.create_line(cx + gap, cy, cx + half_w, cy, fill=HUD_FAINT, width=1)
+
+        # Upper & lower pitch rungs
+        for offset in (-2, -1, 1, 2):
+            ry = cy + offset * int(34 * scale)
+            if top_y + 10 < ry < bot_y - 10:
+                rung_w = int(42 * scale)
+                rung_gap = int(22 * scale)
+                dash = (4, 3) if offset > 0 else ()
+                self.canvas.create_line(
+                    cx - rung_w, ry, cx - rung_gap, ry,
+                    fill=HUD_FAINT, width=1, dash=dash,
+                )
+                self.canvas.create_line(
+                    cx + rung_gap, ry, cx + rung_w, ry,
+                    fill=HUD_FAINT, width=1, dash=dash,
+                )
+
+    def _draw_top_heading_tape(self, cx, y, half_w, rpm, scale):
+        """Draw classic fighter HUD top heading-style RPM scale & master caution."""
+        # Thin horizontal ruler line
+        self.canvas.create_line(cx - half_w, y, cx + half_w, y, fill=HUD_LINE, width=max(1, int(scale)))
+        # Tick marks along top ruler
+        for i in range(9):
+            tx = (cx - half_w) + (i / 8.0) * (2 * half_w)
+            th = int((6 if i % 2 == 0 else 3) * scale)
+            self.canvas.create_line(tx, y, tx, y + th, fill=HUD_LINE, width=1)
+
+        # Moving caret along top ruler for RPM
+        frac = max(0.0, min(1.0, rpm / 8000.0))
+        px = (cx - half_w) + frac * (2 * half_w)
+        col = get_rpm_color(rpm, 8000.0)
+        sz = int(5 * scale)
+        self.canvas.create_polygon(
+            px, y, px - sz, y - sz * 1.2, px + sz, y - sz * 1.2,
+            fill=col, outline="",
+        )
 
     def draw_dashboard(self):
         self.canvas.delete("all")
@@ -226,459 +259,296 @@ class OBD2Dashboard:
         h = self.height
         s = min(w / 480.0, h / 320.0)
 
-        pad = max(6, int(8 * s))
-        margin_x = pad + int(6 * s)
-        line_w = max(1, int(1.3 * s))
+        cx = w / 2.0
+        cy = h * 0.52
+        pad = max(8, int(10 * s))
 
-        # Subtle HUD reticle grid
-        self.canvas.create_line(w / 2, pad, w / 2, h - pad, fill=HUD_GRID, dash=(3, 6))
-        self.canvas.create_line(pad, h / 2, w - pad, h / 2, fill=HUD_GRID, dash=(3, 6))
-
-        # Outer cockpit HUD frame brackets
-        self._draw_hud_brackets(
-            pad // 2,
-            pad // 2,
-            w - pad // 2,
-            h - pad // 2,
-            length=int(16 * s),
-            color=HUD_BORDER,
-            width=max(1, int(1.5 * s)),
-        )
-
-        # === TOP AVIONICS BAR ===
-        top_y = pad + int(2 * s)
-        header_h = max(18, int(20 * s))
+        # === TOP AVIONICS STATUS LINE (OPEN HUD TEXT) ===
+        top_txt_y = pad + int(6 * s)
         rpm_val = self.displayed["rpm"]
-
-        connected = "OK" in self.connection_status.upper() or "CONNECT" in self.connection_status.upper()
-        link_color = COLOR_GREEN if connected else COLOR_YELLOW
+        connected = "OK" in self.connection_status.upper()
+        link_col = COLOR_GREEN if connected else COLOR_YELLOW
 
         self.canvas.create_text(
-            margin_x,
-            top_y + header_h / 2,
-            text=f"[{self.connection_status}]",
+            pad,
+            top_txt_y,
+            text=f"BT:{self.connection_status}",
             anchor="w",
-            fill=link_color,
+            fill=link_col,
             font=("DejaVu Sans Mono", max(7, int(7.5 * s)), "bold"),
         )
 
         if rpm_val > 7000.0:
-            center_txt = "!! MAX RPM / AB !!"
-            center_col = COLOR_RED if int(time.perf_counter() * 8) % 2 == 0 else COLOR_YELLOW
+            caution_txt = "WARN: MAX RPM"
+            caution_col = COLOR_RED if int(time.perf_counter() * 8) % 2 == 0 else COLOR_YELLOW
         else:
-            center_txt = "OBD-II // DASHBOARD"
-            center_col = TEXT_HUD
+            caution_txt = "HUD // RPM"
+            caution_col = TEXT_HUD
 
         self.canvas.create_text(
-            w / 2,
-            top_y + header_h / 2,
-            text=center_txt,
-            fill=center_col,
-            font=("DejaVu Sans Mono", max(7, int(8.5 * s)), "bold"),
+            cx,
+            top_txt_y,
+            text=caution_txt,
+            fill=caution_col,
+            font=("DejaVu Sans Mono", max(7, int(8 * s)), "bold"),
         )
 
         self.canvas.create_text(
-            w - margin_x,
-            top_y + header_h / 2,
-            text=f"SYS:{self.elm_version}",
+            w - pad,
+            top_txt_y,
+            text=self.elm_version,
             anchor="e",
-            fill=TEXT_SECONDARY,
+            fill=TEXT_MUTED,
             font=("DejaVu Sans Mono", max(7, int(7.5 * s)), "bold"),
         )
 
-        # === BOTTOM BUS VOLTAGE STRIP ===
-        bot_h = max(26, int(28 * s))
-        bot_y2 = h - pad - int(4 * s)
-        bot_y1 = bot_y2 - bot_h
-        self._draw_voltage_strip(
-            margin_x,
-            bot_y1,
-            w - margin_x,
-            bot_y2,
-            self.displayed["voltage"],
-            s,
-        )
+        # Top HUD scale tape
+        tape_y = top_txt_y + int(16 * s)
+        self._draw_top_heading_tape(cx, tape_y, w * 0.24, rpm_val, s)
 
-        # === 3-COLUMN CENTER-RPM HUD ===
-        mid_top = top_y + header_h + int(4 * s)
-        mid_bottom = bot_y1 - int(6 * s)
-        mid_h = mid_bottom - mid_top
-        gap = max(6, int(8 * s))
+        # === BACKGROUND PITCH LADDER (OPEN VECTOR SYMBOLOGY) ===
+        ladder_top = tape_y + int(8 * s)
+        ladder_bot = h - int(36 * s)
+        self._draw_pitch_ladder(cx, cy, w * 0.19, ladder_top, ladder_bot, s)
 
-        usable_w = w - 2 * margin_x
-        side_w = max(84, int(usable_w * 0.21))
-        center_w = usable_w - 2 * side_w - 2 * gap
-
-        left_x = margin_x
-        center_x = left_x + side_w + gap
-        right_x = center_x + center_w + gap
-
-        # Left Vertical Tape: ENGINE_LOAD
-        load_val = self.displayed["load"]
-        self._draw_vertical_tape(
-            x=left_x,
-            y=mid_top,
-            w=side_w,
-            h=mid_h,
+        # === LEFT VERTICAL MOVING TAPE: ENGINE_LOAD ===
+        self._draw_vertical_hud_tape(
+            x_rail=pad + int(32 * s),
+            y_top=ladder_top + int(10 * s),
+            y_bot=ladder_bot - int(6 * s),
             label="LOAD",
-            value_text=f"{load_val:.0f}%",
-            ratio=load_val / 100.0,
-            color=get_load_color(load_val),
-            tag="AB" if load_val > 75 else "MIL" if load_val > 50 else "CRZ",
-            ticks=[0, 25, 50, 75, 100],
+            value=self.displayed["load"],
+            value_str=f"{self.displayed['load']:.0f}%",
             max_val=100.0,
-            align="left",
+            ticks=[0, 25, 50, 75, 100],
+            color=get_load_color(self.displayed["load"]),
+            side="left",
             scale=s,
         )
 
-        # Center Hero: Round RPM Reticle Dial
-        self._draw_hud_brackets(
-            center_x,
-            mid_top,
-            center_x + center_w,
-            mid_bottom,
-            length=int(12 * s),
-            color=HUD_BORDER,
-            width=line_w,
-        )
-        self._draw_rpm_hud_dial(
-            cx=center_x + center_w / 2,
-            cy=mid_top + mid_h / 2 + int(2 * s),
-            radius=min(center_w, mid_h) * 0.43,
-            rpm=rpm_val,
-            scale=s,
-        )
-
-        # Right Vertical Tape: COOLANT_TEMP
-        cool_val = self.displayed["coolant"]
-        self._draw_vertical_tape(
-            x=right_x,
-            y=mid_top,
-            w=side_w,
-            h=mid_h,
+        # === RIGHT VERTICAL MOVING TAPE: COOLANT_TEMP ===
+        self._draw_vertical_hud_tape(
+            x_rail=w - pad - int(32 * s),
+            y_top=ladder_top + int(10 * s),
+            y_bot=ladder_bot - int(6 * s),
             label="TEMP",
-            value_text=f"{cool_val:.0f}°C",
-            ratio=max(0.0, min(1.0, cool_val / 130.0)),
-            color=get_coolant_color(cool_val),
-            tag="HOT" if cool_val > 100 else "WRM" if cool_val > 75 else "NRM",
-            ticks=[0, 40, 75, 100, 130],
+            value=self.displayed["coolant"],
+            value_str=f"{self.displayed['coolant']:.0f}°C",
             max_val=130.0,
-            align="right",
+            ticks=[0, 40, 75, 100, 130],
+            color=get_coolant_color(self.displayed["coolant"]),
+            side="right",
             scale=s,
         )
 
-    def _draw_vertical_tape(
-        self, x, y, w, h, label, value_text, ratio, color, tag, ticks, max_val, align, scale
+        # === CENTER BORESIGHT RPM RETICLE DIAL (0..8000, Blue->Yellow->Red) ===
+        rpm_r = min(w * 0.22, (ladder_bot - ladder_top) * 0.42)
+        self._draw_center_boresight_rpm(cx, cy, rpm_r, rpm_val, s)
+
+        # === BOTTOM VECTOR VOLTAGE CALLOUT ===
+        self._draw_bottom_voltage_hud(cx, h - int(16 * s), w * 0.28, self.displayed["voltage"], s)
+
+    def _draw_vertical_hud_tape(
+        self, x_rail, y_top, y_bot, label, value, value_str, max_val, ticks, color, side, scale
     ):
-        """Draw a vertical fighter-jet HUD tape gauge with tick marks and readout."""
-        self.canvas.create_rectangle(x, y, x + w, y + h, fill=HUD_PANEL_BG, outline="")
-        self._draw_hud_brackets(
-            x, y, x + w, y + h,
-            length=int(9 * scale),
-            color=HUD_BORDER,
-            width=max(1, int(scale)),
-        )
-
-        pad_y = int(7 * scale)
-
-        # Top header: Label + Status tag
+        """Draw an authentic F-16/F-18 open vertical ruler tape with sliding callout."""
+        # Top label above rail
         self.canvas.create_text(
-            x + w / 2,
-            y + pad_y + int(4 * scale),
-            text=f"{label} [{tag}]",
-            fill=TEXT_SECONDARY,
-            font=("DejaVu Sans Mono", max(7, int(7 * scale)), "bold"),
-        )
-
-        # Bottom numeric readout
-        val_y = y + h - pad_y - int(8 * scale)
-        self.canvas.create_text(
-            x + w / 2,
-            val_y,
-            text=value_text,
-            fill=color,
-            font=("DejaVu Sans Mono", max(11, int(13 * scale)), "bold"),
-        )
-
-        # Vertical segmented bar column
-        bar_top = y + pad_y + int(16 * scale)
-        bar_bot = val_y - int(14 * scale)
-        bar_h = max(40, bar_bot - bar_top)
-        bar_w = max(14, int(18 * scale))
-
-        if align == "left":
-            bar_x1 = x + int(10 * scale)
-            tick_side = 1
-        else:
-            bar_x1 = x + w - int(10 * scale) - bar_w
-            tick_side = -1
-        bar_x2 = bar_x1 + bar_w
-
-        num_segs = 16
-        seg_gap = max(2, int(2 * scale))
-        seg_h = (bar_h - seg_gap * (num_segs - 1)) / num_segs
-        clamped_ratio = max(0.0, min(1.0, ratio))
-        lit_segs = int(round(clamped_ratio * num_segs))
-
-        for i in range(num_segs):
-            # Bottom-up filling
-            sy2 = bar_bot - i * (seg_h + seg_gap)
-            sy1 = sy2 - seg_h
-            is_lit = i < lit_segs
-            self.canvas.create_rectangle(
-                bar_x1,
-                sy1,
-                bar_x2,
-                sy2,
-                fill=color if is_lit else TRACK_COLOR,
-                outline=color if is_lit else HUD_BORDER,
-                width=max(1, int(0.8 * scale)),
-            )
-
-        # Scale tick marks & labels alongside vertical tape
-        for tval in ticks:
-            frac = max(0.0, min(1.0, tval / max_val))
-            ty = bar_bot - frac * bar_h
-            if align == "left":
-                tx1 = bar_x2 + int(2 * scale)
-                tx2 = tx1 + int(5 * scale)
-                lx = tx2 + int(3 * scale)
-                anchor = "w"
-            else:
-                tx1 = bar_x1 - int(2 * scale)
-                tx2 = tx1 - int(5 * scale)
-                lx = tx2 - int(3 * scale)
-                anchor = "e"
-
-            self.canvas.create_line(tx1, ty, tx2, ty, fill=TEXT_MUTED, width=max(1, int(scale)))
-            self.canvas.create_text(
-                lx,
-                ty,
-                text=str(tval),
-                anchor=anchor,
-                fill=TEXT_MUTED,
-                font=("DejaVu Sans Mono", max(6, int(6.5 * scale)), "bold"),
-            )
-
-        # Active pointer triangle on the tape
-        ptr_y = bar_bot - clamped_ratio * bar_h
-        ptr_sz = max(4, int(5 * scale))
-        if tick_side == 1:
-            pts = [bar_x2 + 1, ptr_y, bar_x2 + 1 + ptr_sz, ptr_y - ptr_sz * 0.7, bar_x2 + 1 + ptr_sz, ptr_y + ptr_sz * 0.7]
-        else:
-            pts = [bar_x1 - 1, ptr_y, bar_x1 - 1 - ptr_sz, ptr_y - ptr_sz * 0.7, bar_x1 - 1 - ptr_sz, ptr_y + ptr_sz * 0.7]
-        self.canvas.create_polygon(pts, fill=color, outline="")
-
-    def _draw_voltage_strip(self, x1, y1, x2, y2, voltage, scale):
-        """Draw bottom horizontal avionics BUS VOLTAGE bar."""
-        self.canvas.create_rectangle(x1, y1, x2, y2, fill=HUD_PANEL_BG, outline="")
-        self._draw_hud_brackets(
-            x1, y1, x2, y2,
-            length=int(8 * scale),
-            color=HUD_BORDER,
-            width=max(1, int(scale)),
-        )
-
-        volt_color = get_voltage_color(voltage)
-        tag = "LOW" if voltage < 11.0 else "WRN" if voltage < 12.0 else "NOM"
-        cy = (y1 + y2) / 2
-        pad_x = int(10 * scale)
-
-        # Left label
-        self.canvas.create_text(
-            x1 + pad_x,
-            cy,
-            text="BATT // VOLT",
-            anchor="w",
-            fill=TEXT_SECONDARY,
+            x_rail,
+            y_top - int(10 * scale),
+            text=label,
+            fill=TEXT_MUTED,
             font=("DejaVu Sans Mono", max(7, int(7.5 * scale)), "bold"),
         )
 
-        # Right value + status
-        val_txt = f"{voltage:.2f}V [{tag}]"
-        self.canvas.create_text(
-            x2 - pad_x,
-            cy,
-            text=val_txt,
-            anchor="e",
-            fill=volt_color,
-            font=("DejaVu Sans Mono", max(8, int(9.5 * scale)), "bold"),
-        )
+        # Main vertical rail line
+        self.canvas.create_line(x_rail, y_top, x_rail, y_bot, fill=HUD_LINE, width=max(1, int(1.5 * scale)))
 
-        # Center horizontal bar
-        bar_x1 = x1 + int(105 * scale)
-        bar_x2 = x2 - int(115 * scale)
-        if bar_x2 > bar_x1 + 20:
-            bar_h = max(6, int(8 * scale))
-            by1 = cy - bar_h / 2
-            by2 = cy + bar_h / 2
-            ratio = max(0.0, min(1.0, (voltage - 8.0) / 8.0))
-            num_segs = 18
-            seg_gap = max(2, int(2 * scale))
-            seg_w = (bar_x2 - bar_x1 - seg_gap * (num_segs - 1)) / num_segs
-            lit_segs = int(round(ratio * num_segs))
-
-            for i in range(num_segs):
-                sx1 = bar_x1 + i * (seg_w + seg_gap)
-                sx2 = sx1 + seg_w
-                is_lit = i < lit_segs
-                self.canvas.create_rectangle(
-                    sx1, by1, sx2, by2,
-                    fill=volt_color if is_lit else TRACK_COLOR,
-                    outline=volt_color if is_lit else HUD_BORDER,
-                    width=max(1, int(0.8 * scale)),
+        # Tick marks & scale numbers
+        for tval in ticks:
+            frac = max(0.0, min(1.0, tval / max_val))
+            ty = y_bot - frac * (y_bot - y_top)
+            tick_len = int(6 * scale)
+            if side == "left":
+                self.canvas.create_line(x_rail - tick_len, ty, x_rail, ty, fill=HUD_LINE, width=1)
+                self.canvas.create_text(
+                    x_rail - tick_len - int(3 * scale), ty,
+                    text=str(tval), anchor="e", fill=TEXT_MUTED,
+                    font=("DejaVu Sans Mono", max(6, int(6.5 * scale))),
+                )
+            else:
+                self.canvas.create_line(x_rail, ty, x_rail + tick_len, ty, fill=HUD_LINE, width=1)
+                self.canvas.create_text(
+                    x_rail + tick_len + int(3 * scale), ty,
+                    text=str(tval), anchor="w", fill=TEXT_MUTED,
+                    font=("DejaVu Sans Mono", max(6, int(6.5 * scale))),
                 )
 
-    def _draw_rpm_hud_dial(self, cx, cy, radius, rpm, scale):
-        """Draw central fighter-jet HUD round RPM reticle (0..8000, blue->yellow->red)."""
+        # Active colored rail fill from bottom up to current value
+        ratio = max(0.0, min(1.0, value / max_val))
+        py = y_bot - ratio * (y_bot - y_top)
+        if ratio > 0.01:
+            self.canvas.create_line(
+                x_rail, y_bot, x_rail, py,
+                fill=color, width=max(2, int(3 * scale)),
+            )
+
+        # Sliding HUD pointer callout box facing inward
+        box_w = int(46 * scale)
+        box_h = int(18 * scale)
+        ptr = int(6 * scale)
+
+        if side == "left":
+            bx1 = x_rail + ptr
+            bx2 = bx1 + box_w
+            pts = [
+                x_rail + 1, py,
+                bx1, py - box_h / 2,
+                bx2, py - box_h / 2,
+                bx2, py + box_h / 2,
+                bx1, py + box_h / 2,
+            ]
+        else:
+            bx2 = x_rail - ptr
+            bx1 = bx2 - box_w
+            pts = [
+                x_rail - 1, py,
+                bx2, py - box_h / 2,
+                bx1, py - box_h / 2,
+                bx1, py + box_h / 2,
+                bx2, py + box_h / 2,
+            ]
+
+        self.canvas.create_polygon(pts, fill=BG_COLOR, outline=color, width=max(1, int(1.5 * scale)))
+        self.canvas.create_text(
+            (bx1 + bx2) / 2,
+            py,
+            text=value_str,
+            fill=color,
+            font=("DejaVu Sans Mono", max(7, int(8.5 * scale)), "bold"),
+        )
+
+    def _draw_center_boresight_rpm(self, cx, cy, radius, rpm, scale):
+        """Draw central fighter-jet gun-sight / boresight RPM reticle."""
         max_rpm = 8000.0
         start_deg = 225.0
         sweep_deg = 270.0
-        arc_width = max(8, int(12 * scale))
+        arc_w = max(6, int(9 * scale))
 
-        # Outer dashed avionics ring
-        outer_r = radius + arc_width * 0.65
+        # Dashed outer targeting ring
+        outer_r = radius + int(10 * scale)
         self.canvas.create_oval(
             cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r,
-            outline=HUD_BORDER, width=max(1, int(scale)), dash=(4, 4),
+            outline=HUD_LINE, width=1, dash=(5, 5),
         )
 
-        # Inner targeting crosshair ring
-        inner_r = radius * 0.46
-        self.canvas.create_oval(
-            cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r,
-            outline=HUD_GRID, width=max(1, int(scale)),
-        )
-        cross_r = int(6 * scale)
-        self.canvas.create_line(cx - cross_r, cy, cx + cross_r, cy, fill=HUD_BORDER)
-        self.canvas.create_line(cx, cy - cross_r, cx, cy + cross_r, fill=HUD_BORDER)
-
-        # Background track arc
+        # Track arc
         self.canvas.create_arc(
-            cx - radius,
-            cy - radius,
-            cx + radius,
-            cy + radius,
-            start=start_deg - sweep_deg,
-            extent=sweep_deg,
-            style=tk.ARC,
-            outline=TRACK_COLOR,
-            width=arc_width,
+            cx - radius, cy - radius, cx + radius, cy + radius,
+            start=start_deg - sweep_deg, extent=sweep_deg,
+            style=tk.ARC, outline=TRACK_COLOR, width=arc_w,
         )
 
         # Active colored arc segments (Blue -> Yellow -> Red)
         rpm_clamped = max(0.0, min(max_rpm, rpm))
         active_sweep = (rpm_clamped / max_rpm) * sweep_deg
-        step_deg = 8.0
+        step_deg = 6.0
         if active_sweep > 0.5:
             covered = 0.0
             while covered < active_sweep:
                 seg_ext = min(step_deg, active_sweep - covered)
                 t_mid = (covered + seg_ext * 0.5) / sweep_deg
-                seg_color = get_rpm_color(t_mid * max_rpm, max_rpm)
+                seg_col = get_rpm_color(t_mid * max_rpm, max_rpm)
                 tk_start = start_deg - covered - seg_ext
                 self.canvas.create_arc(
-                    cx - radius,
-                    cy - radius,
-                    cx + radius,
-                    cy + radius,
-                    start=tk_start,
-                    extent=seg_ext + 0.6,
-                    style=tk.ARC,
-                    outline=seg_color,
-                    width=arc_width,
+                    cx - radius, cy - radius, cx + radius, cy + radius,
+                    start=tk_start, extent=seg_ext + 0.8,
+                    style=tk.ARC, outline=seg_col, width=arc_w,
                 )
                 covered += seg_ext
 
-        # Radial tick marks & numbers (0..8)
-        tick_outer = radius - arc_width * 0.62
+        # Radial ticks (0..8)
+        tick_outer = radius - arc_w * 0.65
         for i in range(17):
             frac = i / 16.0
-            angle_deg = start_deg - frac * sweep_deg
-            rad = math.radians(angle_deg)
+            rad = math.radians(start_deg - frac * sweep_deg)
             is_major = (i % 2 == 0)
-            tick_len = int((8 if is_major else 4) * scale)
+            tick_len = int((6 if is_major else 3) * scale)
             tick_inner = tick_outer - tick_len
-
-            x1 = cx + math.cos(rad) * tick_inner
-            y1 = cy - math.sin(rad) * tick_inner
-            x2 = cx + math.cos(rad) * tick_outer
-            y2 = cy - math.sin(rad) * tick_outer
-
-            tick_color = get_rpm_color(frac * max_rpm, max_rpm) if is_major else TEXT_MUTED
             self.canvas.create_line(
-                x1, y1, x2, y2,
-                fill=tick_color,
-                width=max(1, int((2 if is_major else 1) * scale)),
+                cx + math.cos(rad) * tick_inner, cy - math.sin(rad) * tick_inner,
+                cx + math.cos(rad) * tick_outer, cy - math.sin(rad) * tick_outer,
+                fill=get_rpm_color(frac * max_rpm, max_rpm) if is_major else TEXT_MUTED,
+                width=max(1, int(scale)),
             )
-
             if is_major:
-                label_r = tick_inner - int(10 * scale)
-                lx = cx + math.cos(rad) * label_r
-                ly = cy - math.sin(rad) * label_r
+                lr = tick_inner - int(9 * scale)
                 self.canvas.create_text(
-                    lx,
-                    ly,
+                    cx + math.cos(rad) * lr, cy - math.sin(rad) * lr,
                     text=str(i // 2),
                     fill=TEXT_PRIMARY if frac * max_rpm <= rpm_clamped else TEXT_MUTED,
-                    font=("DejaVu Sans Mono", max(7, int(8 * scale)), "bold"),
+                    font=("DejaVu Sans Mono", max(6, int(7.5 * scale)), "bold"),
                 )
 
-        # Sharp vector HUD needle
-        needle_angle = math.radians(start_deg - active_sweep)
-        needle_len = radius - arc_width * 0.72
-        tail_len = int(10 * scale)
-        perp_angle = needle_angle + math.pi / 2.0
-        half_base = max(1.8, 2.8 * scale)
+        # Classic aircraft W-shaped boresight symbol in center
+        bw = int(14 * scale)
+        bh = int(5 * scale)
+        by = cy - int(18 * scale)
+        self.canvas.create_line(
+            cx - bw, by, cx - bw * 0.45, by,
+            cx - bw * 0.2, by + bh, cx, by,
+            cx + bw * 0.2, by + bh, cx + bw * 0.45, by,
+            cx + bw, by,
+            fill=TEXT_HUD, width=max(1, int(1.5 * scale)),
+        )
 
-        tip_x = cx + math.cos(needle_angle) * needle_len
-        tip_y = cy - math.sin(needle_angle) * needle_len
-        base_cx = cx - math.cos(needle_angle) * tail_len
-        base_cy = cy + math.sin(needle_angle) * tail_len
-
-        p1x = base_cx + math.cos(perp_angle) * half_base
-        p1y = base_cy - math.sin(perp_angle) * half_base
-        p2x = base_cx - math.cos(perp_angle) * half_base
-        p2y = base_cy + math.sin(perp_angle) * half_base
-
+        # Sharp vector pointer line from center toward arc
+        needle_rad = math.radians(start_deg - active_sweep)
         rpm_color = get_rpm_color(rpm_clamped, max_rpm)
-        self.canvas.create_polygon(
-            tip_x, tip_y, p1x, p1y, p2x, p2y,
-            fill=rpm_color,
-            outline="",
+        self.canvas.create_line(
+            cx + math.cos(needle_rad) * (radius * 0.56),
+            cy - math.sin(needle_rad) * (radius * 0.56),
+            cx + math.cos(needle_rad) * (radius - arc_w * 0.5),
+            cy - math.sin(needle_rad) * (radius - arc_w * 0.5),
+            fill=rpm_color, width=max(2, int(2.5 * scale)),
         )
 
-        # Center target hub
-        hub_r = max(4, int(6 * scale))
-        self.canvas.create_oval(
-            cx - hub_r, cy - hub_r, cx + hub_r, cy + hub_r,
-            fill=BG_COLOR, outline=rpm_color, width=max(1, int(2 * scale)),
-        )
-
-        # Bracketed digital RPM box at bottom of dial
-        box_w = radius * 0.90
-        box_h = int(22 * scale)
-        bx1 = cx - box_w / 2
-        bx2 = cx + box_w / 2
-        by1 = cy + radius * 0.34
-        by2 = by1 + box_h
-        self.canvas.create_rectangle(
-            bx1, by1, bx2, by2,
-            fill=HUD_PANEL_BG, outline=rpm_color, width=max(1, int(scale)),
-        )
+        # Digital RPM readout
         self.canvas.create_text(
             cx,
-            (by1 + by2) / 2,
+            cy + int(8 * scale),
             text=f"{int(round(rpm_clamped)):04d}",
             fill=TEXT_PRIMARY,
-            font=("DejaVu Sans Mono", max(11, int(15 * scale)), "bold"),
+            font=("DejaVu Sans Mono", max(14, int(18 * scale)), "bold"),
         )
         self.canvas.create_text(
             cx,
-            by2 + int(8 * scale),
-            text="RPM x1000",
-            fill=TEXT_MUTED,
-            font=("DejaVu Sans Mono", max(6, int(7 * scale)), "bold"),
+            cy + int(25 * scale),
+            text="RPM",
+            fill=rpm_color,
+            font=("DejaVu Sans Mono", max(6, int(7.5 * scale)), "bold"),
+        )
+
+    def _draw_bottom_voltage_hud(self, cx, y, half_w, voltage, scale):
+        """Draw bottom vector voltage scale & readout."""
+        color = get_voltage_color(voltage)
+        tag = "LOW" if voltage < 11.0 else "WARN" if voltage < 12.0 else "NOM"
+
+        self.canvas.create_line(cx - half_w, y, cx + half_w, y, fill=HUD_LINE, width=1)
+        frac = max(0.0, min(1.0, (voltage - 8.0) / 8.0))
+        vx = (cx - half_w) + frac * (2 * half_w)
+        sz = int(4 * scale)
+        self.canvas.create_polygon(
+            vx, y, vx - sz, y + sz * 1.2, vx + sz, y + sz * 1.2,
+            fill=color, outline="",
+        )
+
+        self.canvas.create_text(
+            cx,
+            y - int(10 * scale),
+            text=f"BATT {voltage:.2f}V [{tag}]",
+            fill=color,
+            font=("DejaVu Sans Mono", max(7, int(8 * scale)), "bold"),
         )
 
     def update_dashboard(self):
@@ -699,7 +569,7 @@ class OBD2Dashboard:
             self.draw_dashboard()
             self.needs_redraw = False
 
-        self.root.after(33, self.update_dashboard)
+        self.root.after(20, self.update_dashboard)
 
     def enqueue_data(self, data):
         """Thread-safe method to add data to queue"""

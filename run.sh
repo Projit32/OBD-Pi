@@ -1,10 +1,10 @@
 #!/bin/bash
+set -euo pipefail
 
-source config.env
-rfkill unblock bluetooth
-bluetoothctl -- power on
-source $WORK_DIR/obd-env/bin/activate
-rfcomm connect /dev/rfcomm0 $OBD_MAC_ID $OBD_CANNEL_ID &
-rfcomm connect /dev/rfcomm0 00:10:CC:4F:36:03 1 & > /dev/null  sleep 2 && python obd-reader-test.py
-sleep 2
-python $WORK_DIR/app.py
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/config.env"
+
+echo "WORK_DIR=$WORK_DIR"
+source "$WORK_DIR/obd-env/bin/activate"
+cd "$WORK_DIR"
+"$WORK_DIR/obd-env/bin/python3" app.py
