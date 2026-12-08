@@ -1,45 +1,43 @@
-#!/bin/bash
-# Select bluetooth device
+#!/usr/bin/env bash
+set -euo pipefail
 
-# set it in env
+SERVICE_NAME="obd-dashboard"
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUN_SCRIPT="${APP_DIR}/run.sh"
+USER_SYSTEMD_DIR="/etc/systemd/system/"
+SERVICE_FILE="${USER_SYSTEMD_DIR}/${SERVICE_NAME}.service"
 
-# remove desktop and make cli only
+if [[ ! -f "${RUN_SCRIPT}" ]]; then
+    echo "Error: ${RUN_SCRIPT} not found. Place this script in the same directory as run.sh."
+    exit 1
+fi
 
-# setup service
+chmod +x "${RUN_SCRIPT}"
+mkdir -p "${USER_SYSTEMD_DIR}"
 
-SERVICE_NAME="obd"
-SCRIPT_PATH="$WORK_DIR/run.sh"
-SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
+XINIT_BIN="$(command -v xinit || echo /usr/bin/xinit)"
 
-touch $SERVICE_FILE
-sudo tee $SERVICE_FILE > /dev/null <<EOF
+cat << EOF > "${SERVICE_FILE}"
 [Unit]
-Description=OBD Scanner Python App
-After=network.target
+Description=OBD-II Dashboard (xinit ./run.sh)
+After=default.target bluetooth.target
 
 [Service]
-Type=oneshot
-ExecStart=$SCRIPT_PATH
-User=root
-RemainAfterExit=yes
+Type=simple
+WorkingDirectory=${APP_DIR}
+ExecStart=${XINIT_BIN} ${RUN_SCRIPT}
+Restart=on-failure
+RestartSec=3
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 EOF
 
-# Make the target script executable
-sudo chmod +x $SCRIPT_PATH
 
-# Reload systemd daemon
-sudo systemctl daemon-reload
+systemctl daemon-reload
+systemctl enable "${SERVICE_NAME}.service"
 
-# Enable the service
-sudo systemctl enable ${SERVICE_NAME}.service
 
-# Start the service
-sudo systemctl start ${SERVICE_NAME}.service
 
-# Show status
-sudo systemctl status ${SERVICE_NAME}.service
-
-echo "Service ${SERVICE_NAME}.service has been created and enabled!"
+echo "Installed and enabled user service: ${SERVICE_FILE}"
+echo "  WorkingDirectory: ${APP_DIR}"

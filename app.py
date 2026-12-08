@@ -185,12 +185,41 @@ class IntegratedDashboard:
         """Initialize the integrated dashboard with the selected theme class."""
         self.root = tk.Tk()
         self.reader_thread = None
+        self.root.title("OBD-II")
+        self.root.configure(bg="#06080d")
+        self.root.geometry("480x320")
+        self.root.minsize(480, 320)
 
+        self.dashboard_cls = dashboard_cls
         self.dashboard = dashboard_cls(self.root)
         self.reader = OBDDataReader(self.dashboard.enqueue_data)
 
         # Bind window close event
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def _show_loading_screen(self):
+        """Render a static loading screen before blocking on OBD connect."""
+        loading_frame = tk.Frame(self.root, bg="#06080d")
+        loading_frame.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(
+            loading_frame,
+            text="CONNECTING TO OBD-II...",
+            fg="#38bdf8",
+            bg="#06080d",
+            font=("DejaVu Sans", 14, "bold"),
+        ).place(relx=0.5, rely=0.45, anchor="center")
+
+        tk.Label(
+            loading_frame,
+            text="Initializing Bluetooth & ECU link",
+            fg="#94a3b8",
+            bg="#06080d",
+            font=("DejaVu Sans", 9),
+        ).place(relx=0.5, rely=0.58, anchor="center")
+
+        self.root.update()  # Paint immediately before connect() blocks
+        return loading_frame
 
     def start_reader_thread(self):
         """Start the OBD reader in a separate thread"""
@@ -209,9 +238,11 @@ class IntegratedDashboard:
     def run(self):
         """Start the application"""
         print("Starting OBD Dashboard...")
+        loading_frame = self._show_loading_screen()
 
         # Connect to OBD
         if self.reader.connect():
+            loading_frame.destroy()
             # Start reader thread
             self.start_reader_thread()
 
