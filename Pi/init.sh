@@ -16,6 +16,7 @@ sudo apt install -y --no-install-recommends \
   python3-tk
 sudo apt install -y --no-install-recommends xserver-xorg-legacy
 echo -e "allowed_users=anybody\nneeds_root_rights=yes" | sudo tee /etc/X11/Xwrapper.config
+sudo apt install -y x11-xserver-utils
 
 # 2. Configure X11 to use the GPIO display framebuffer
 echo "[2/3] Configuring X11 for ${FB_DEVICE}..."

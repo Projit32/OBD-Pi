@@ -26,6 +26,7 @@ After=default.target bluetooth.target
 Type=simple
 WorkingDirectory=${APP_DIR}
 ExecStart=${XINIT_BIN} ${RUN_SCRIPT}
+ExecStartPost=/bin/bash -c 'for i in \$(seq 1 20); do DISPLAY=:0 xset -q >/dev/null 2>&1 && DISPLAY=:0 xset s off -dpms s noblank && break; sleep 0.5; done'
 Restart=on-failure
 RestartSec=3
 

@@ -4,4 +4,4 @@ config.txt
 dtoverlay=piscreen,drm,speed=32000000
 
 cmdline.txt
-fbcon=map:10
+fbcon=map:10 consoleblank=0

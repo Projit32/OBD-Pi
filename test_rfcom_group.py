@@ -2,15 +2,15 @@ import re
 import socket
 import time
 
-MAC_ADDRESS = "00:10:CC:4F:36:03"  # Replace with your ELM327 MAC
+MAC_ADDRESS = "00:10:CC:4F:36:03"  # Replace with your ELM327 MAC address
 CHANNEL = 1
 
 SENSOR_GROUPS = [
-    ("Group 1: Motion & Load", [0x0C, 0x0D, 0x04]),
-    ("Group 2: Throttle & Temps", [0x11, 0x0F, 0x05]),
-    ("Group 3: Voltage & Baro", [0x42, 0x33]),
-    ("Group 4: O2 Sensors (B1S1 / B2S1)", [0x14, 0x18]),
-    ("Group 5: Equiv Ratio & Rel Throttle", [0x44, 0x45]),
+    ("Group 1:", [0x0C, 0x33]),
+    ("Group 2:", [0x11, 0x0F, 0x05]),
+    ("Group 3:", [0x42, 0x04]),
+    ("Group 4:", [0x14, 0x18]),
+    ("Group 5:", [0x44, 0x45, 0x0D]),
 ]
 
 PID_NAMES = {
@@ -32,7 +32,7 @@ PID_NAMES = {
 
 class ELM327RFCOMM:
 
-  def __init__(self, mac: str, channel: int = 1, timeout: float = 3.0):
+  def __init__(self, mac: str, channel: int = 1, timeout: float = 5.0):
     self.mac = mac
     self.channel = channel
     self.timeout = timeout
@@ -53,10 +53,12 @@ class ELM327RFCOMM:
       finally:
         self.sock = None
 
-  def send_cmd(self, cmd: str, wait: float = 0.05) -> str:
+  def send_cmd(self, cmd: str, init_pause: float = 0.00) -> str:
     if not self.sock:
       raise RuntimeError("Socket is not connected")
     self.sock.sendall((cmd.strip() + "\r").encode("ascii"))
+    if init_pause > 0:
+      time.sleep(init_pause)
 
     chunks: list[str] = []
     deadline = time.monotonic() + self.timeout
@@ -71,25 +73,29 @@ class ELM327RFCOMM:
           break
       except socket.timeout:
         break
-      time.sleep(wait)
 
-    raw = "".join(chunks)
     lines = [
         line.strip()
-        for line in raw.replace("\r", "\n").split("\n")
+        for line in "".join(chunks).replace("\r", "\n").split("\n")
         if line.strip() and line.strip() != ">"
     ]
     return "\n".join(lines)
 
   def _init_elm(self):
-    for cmd, pause in [
-        ("ATZ", 0.8),
-        ("ATE0", 0.1),
-        ("ATL0", 0.1),
-        ("ATS0", 0.1),
-        ("ATSP0", 0.2),
-    ]:
-      self.send_cmd(cmd, wait=pause)
+    # Tighten ELM327 formatting & timing for faster RFCOMM round-trips
+    init_cmds = [
+        ("ATZ", 0.5),
+        ("ATE0", 0.02),
+        ("ATL0", 0.02),
+        ("ATS0", 0.02),
+        ("ATH0", 0.02),
+        ("ATAT1", 0.02),
+        ("ATST1A", 0.02),
+        ("ATSP0", 0.05),
+    ]
+    for cmd, pause in init_cmds:
+      resp = self.send_cmd(cmd, init_pause=pause)
+      print(f"  [INIT] {cmd:<6} -> {resp or 'OK'}")
 
 
 def parse_multi_pid_response(resp: str) -> dict[int, list[int]]:
@@ -153,47 +159,54 @@ def decode_pid(pid: int, b: list[int]) -> str:
   return "Raw: " + " ".join(f"{x:02X}" for x in b)
 
 
-def query_group(elm: ELM327RFCOMM, pids: list[int]) -> dict[int, list[int]]:
-  cmd = "01" + "".join(f"{p:02X}" for p in pids)
-  resp = elm.send_cmd(cmd)
-  parsed = parse_multi_pid_response(resp)
+def query_group(elm: ELM327RFCOMM, pids: list[int]) -> tuple[dict[int, list[int]], bool]:
+  """Returns (parsed_pids, used_fallback)."""
+  # cmd = "01" + "".join(f"{p:02X}" for p in pids)
+  # resp = elm.send_cmd(cmd)
+  parsed = {}
+  # used_fallback = False
+  #
+  # print("Grouo parse value ", parsed)
 
-  if not parsed or any(p not in parsed for p in pids):
-    for pid in pids:
-      if pid not in parsed:
-        single_resp = elm.send_cmd(f"01{pid:02X}")
-        single_parsed = parse_multi_pid_response(single_resp)
-        if pid in single_parsed:
-          parsed[pid] = single_parsed[pid]
-  return parsed
+  # if not parsed:
+  # used_fallback = True
+  for pid in pids:
+    # if pid not in parsed:
+    single_resp = elm.send_cmd(f"01{pid:02X}")
+    single_parsed = parse_multi_pid_response(single_resp)
+    if pid in single_parsed:
+      parsed[pid] = single_parsed[pid]
+  return parsed, True
 
 
 def main():
   elm = ELM327RFCOMM(MAC_ADDRESS, CHANNEL)
-  cmd_start: float | None = None
+  groups_start: float | None = None
   try:
     print(f"Connecting to ELM327 {MAC_ADDRESS} (ch {CHANNEL})...")
     elm.connect()
-    print("ELM327:", elm.send_cmd("ATI"))
+    print("ELM327 Version:", elm.send_cmd("ATI"))
+    print("Protocol:", elm.send_cmd("ATDP"))
 
-    # Start timer right before running the grouped sensor commands
-    cmd_start = time.perf_counter()
-
+    groups_start = time.perf_counter()
     for group_name, pids in SENSOR_GROUPS:
-      print(f"\n--- {group_name} ---")
-      main_start = time.perf_counter()
-      data_map = query_group(elm, pids)
+      g_start = time.perf_counter()
+      data_map, used_fallback = query_group(elm, pids)
+      g_ms = (time.perf_counter() - g_start) * 1000.0
+      mode_tag = "fallback single-PID" if used_fallback else "grouped"
+
+      print(f"\n--- {group_name} [{mode_tag} | {g_ms:.1f} ms] ---")
       for pid in pids:
         label = PID_NAMES.get(pid, f"PID 0x{pid:02X}")
         val_str = decode_pid(pid, data_map.get(pid, []))
         print(f"  [01{pid:02X}] {label:<32}: {val_str}")
-      print(f"Total main() execution time: {time.perf_counter() - main_start:.3f} s")
+
   except OSError as e:
     print("Bluetooth / socket error:", e)
   finally:
-    if cmd_start is not None:
-      elapsed = time.perf_counter() - cmd_start
-      print(f"\nTotal time taken for sensor commands: {elapsed:.3f} s")
+    if groups_start is not None:
+      total_s = time.perf_counter() - groups_start
+      print(f"\nTotal time for all sensor groups: {total_s:.3f} s")
     elm.close()
 
 
