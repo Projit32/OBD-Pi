@@ -3,5 +3,11 @@ config.txt
 [all]
 dtoverlay=piscreen,drm,speed=32000000
 
+# Overclock settings for Raspberry Pi Zero 2 W (start conservative)
+arm_freq=1200
+# Optional if unstable at 1200 MHz:
+over_voltage=2
+core_freq=500
+
 cmdline.txt
 fbcon=map:10 consoleblank=0
