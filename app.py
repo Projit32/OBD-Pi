@@ -83,8 +83,17 @@ class OBDDataReader:
 
     def watch_commands(self):
         self.connection.stop()
+
+        def submit_response_to_callback(response):
+            if not response.is_null() and response.value is not None:
+                self.current_value[response.command.name] = {
+                    "value": str(response.value),
+                    "unit": str(response.value.units) if hasattr(response.value, 'units') else "N/A"
+                }
+                self.callback(self.current_value)
+
         for cmd in self.all_commands:
-            self.connection.watch(cmd)
+            self.connection.watch(cmd, callback=submit_response_to_callback)
 
     def connect(self):
         try:
@@ -134,28 +143,6 @@ class OBDDataReader:
             print(f"Connection error: {e}")
             return False
 
-    def fetch_data(self):
-        """Fetch sensor data and put it in the callback"""
-
-        time_delta = round(float(time.time() - self.start_time), 1)
-        self.current_value["RUN_TIME"] = {
-            "value": f"{time_delta} second",
-            "unit": "second"
-        }
-
-        for cmd in self.all_commands:
-            try:
-                response = self.connection.query(cmd)
-                if not response.is_null() and response.value is not None:
-                    self.current_value[cmd.name]= {
-                        "value": str(response.value),
-                        "unit": str(response.value.units) if hasattr(response.value, 'units') else "N/A"
-                    }
-                    self.callback(self.current_value)
-            except Exception as e:
-                print("ERROR fetching sensor data ",e)
-                pass  # Silently skip errors for individual sensors
-
 
     def run(self):
         """Main loop for reading OBD data"""
@@ -165,12 +152,6 @@ class OBDDataReader:
         self.connection.start()
 
         self.running = True
-        while self.running:
-            try:
-                self.fetch_data()
-            except Exception as e:
-                print(f"Error reading data: {e}")
-                time.sleep(1)
 
     def stop(self):
         """Stop the reading loop and close connection"""
@@ -181,7 +162,7 @@ class OBDDataReader:
 
 
 class IntegratedDashboard:
-    def __init__(self, dashboard_cls):
+    def __init__(self, ds_module):
         """Initialize the integrated dashboard with the selected theme class."""
         self.root = tk.Tk()
         self.reader_thread = None
@@ -190,8 +171,8 @@ class IntegratedDashboard:
         self.root.geometry("480x320")
         self.root.minsize(480, 320)
 
-        self.dashboard_cls = dashboard_cls
-        self.dashboard = dashboard_cls(self.root)
+        self.dashboard_cls = ds_module
+        self.dashboard = ds_module(self.root)
         self.reader = OBDDataReader(self.dashboard.enqueue_data)
 
         # Bind window close event
@@ -221,12 +202,6 @@ class IntegratedDashboard:
         self.root.update()  # Paint immediately before connect() blocks
         return loading_frame
 
-    def start_reader_thread(self):
-        """Start the OBD reader in a separate thread"""
-        self.reader_thread = threading.Thread(target=self.reader.run, daemon=True)
-        self.reader_thread.start()
-        print("OBD reader thread started")
-
     def on_closing(self):
         """Handle window close event"""
         print("Shutting down...")
@@ -244,7 +219,7 @@ class IntegratedDashboard:
         if self.reader.connect():
             loading_frame.destroy()
             # Start reader thread
-            self.start_reader_thread()
+            self.reader.run()
 
             # Start Tkinter main loop
             self.root.update_idletasks()  # Force window to fully render
