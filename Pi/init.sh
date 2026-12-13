@@ -7,21 +7,21 @@ echo "=== Raspberry Pi Lite + GPIO Display Setup ==="
 
 # 1. Install minimal X11, Openbox, and Tkinter packages
 echo "[1/3] Installing minimal GUI packages..."
-sudo apt update
-sudo apt install -y --no-install-recommends \
+apt update
+apt install -y --no-install-recommends \
   xserver-xorg \
   xserver-xorg-video-fbdev \
   xinit \
   openbox \
   python3-tk
-sudo apt install -y --no-install-recommends xserver-xorg-legacy
-echo -e "allowed_users=anybody\nneeds_root_rights=yes" | sudo tee /etc/X11/Xwrapper.config
-sudo apt install -y x11-xserver-utils
+apt install -y --no-install-recommends xserver-xorg-legacy
+echo -e "allowed_users=anybody\nneeds_root_rights=yes" | tee /etc/X11/Xwrapper.config
+apt install -y x11-xserver-utils
 
 # 2. Configure X11 to use the GPIO display framebuffer
 echo "[2/3] Configuring X11 for ${FB_DEVICE}..."
-sudo mkdir -p /etc/X11/xorg.conf.d
-cat <<EOF | sudo tee /etc/X11/xorg.conf.d/99-fbdev.conf >/dev/null
+mkdir -p /etc/X11/xorg.conf.d
+cat <<EOF | tee /etc/X11/xorg.conf.d/99-fbdev.conf >/dev/null
 Section "Device"
     Identifier "LCD"
     Driver "fbdev"
@@ -41,7 +41,7 @@ EOF
 
 ## 3. Create ~/.xinitrc to launch the Tkinter app directly
 echo "[3/3] Calibrating display"
-sudo apt install -y git g++ make libx11-dev libxi-dev x11proto-dev libxrandr-dev
+apt install -y git g++ make libx11-dev libxi-dev x11proto-dev libxrandr-dev
 git clone https://github.com/kreijack/xlibinput_calibrator.git
 cd xlibinput_calibrator/src
 make
