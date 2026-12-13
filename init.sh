@@ -3,7 +3,7 @@ set -euo pipefail
 
 apt-get -y update
 apt-get -y upgrade
-apt-get install -y bluetooth bluez python3
+apt-get install -y bluetooth bluez python3 python3-venv
 
 git clone https://github.com/Projit32/OBD-Pi.git obd-pi
 cd obd-pi
